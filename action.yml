@@ -1,5 +1,5 @@
 name: Jarsight APK scan
-description: Scan an Android app (APK or AAB) for vulnerable libraries, manifest issues, secrets and trackers, and report to GitHub code scanning.
+description: Scan Android apps (APK, AAB) for vulnerable libraries, manifest issues, secrets and trackers; report to code scanning.
 author: Jarsight
 branding:
   icon: package
