@@ -63,16 +63,37 @@ the report as a build artifact instead:
           path: jarsight.sarif
 ```
 
+## App bundles and obfuscated builds
+
+Scan the Android App Bundle you upload to Google Play, or the release APK
+with the R8 mapping of the same build, so that classes renamed by
+obfuscation are recognized (app bundles carry their mapping):
+
+```yaml
+      # - run: ./gradlew bundleRelease
+      - uses: jarsight/action@v1
+        with:
+          app: app/build/outputs/bundle/release/app-release.aab
+
+      # or, for an APK:
+      # - run: ./gradlew assembleRelease
+      - uses: jarsight/action@v1
+        with:
+          app: app/build/outputs/apk/release/app-release.apk
+          mapping: app/build/outputs/mapping/release/mapping.txt
+```
+
 ## Inputs
 
 | Input | Default | Description |
 |---|---|---|
-| `app` | (required) | Path to the APK to scan. |
+| `app` | (required) | Path to the APK or Android App Bundle (`.aab`) to scan. |
 | `version` | the latest version tested with this action | Jarsight version to install, such as `0.1.0-alpha.1`. |
 | `severity` | `unknown` | Minimum severity written to the reports: `unknown`, `low`, `medium`, `high`, `critical`. |
 | `fail-on` | (empty) | Fail the step when findings at or above this severity are found. Empty never fails. |
 | `offline` | `false` | Skip the online vulnerability lookup. Nothing leaves the runner; JavaScript libraries are still checked with built-in data. |
 | `ignore-rule` | (empty) | Rule or vulnerability IDs to leave out, separated by commas or new lines (e.g. `JRS-MANIFEST-002, GHSA-xxxx-xxxx-xxxx`). |
+| `mapping` | (empty) | The build's R8/ProGuard mapping file, such as `app/build/outputs/mapping/release/mapping.txt`, to recognize classes renamed by obfuscation. It must belong to the same build: Jarsight checks the R8 map ID and fails otherwise. App bundles carry their own mapping. Needs Jarsight 0.1.0-alpha.4 or later. |
 | `sarif-file` | `jarsight.sarif` | Where to write the SARIF report. |
 | `upload-sarif` | `true` | Upload the SARIF report to code scanning. Needs `security-events: write`. |
 | `sarif-category` | `jarsight` | Code scanning category. Use one per app when scanning several apps in one repository. |

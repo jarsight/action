@@ -17,6 +17,13 @@ common=()
 if [[ ${OFFLINE} == true ]]; then
   common+=(--offline)
 fi
+if [[ -n ${MAPPING:-} ]]; then
+  if [[ ! -f $MAPPING ]]; then
+    echo "::error title=Jarsight::Mapping file not found: ${MAPPING}"
+    exit 1
+  fi
+  common+=(--mapping "$MAPPING")
+fi
 # IDs separated by commas, spaces or new lines; no glob expansion.
 set -f
 for id in ${IGNORE_RULE//,/ }; do

@@ -1,5 +1,5 @@
 name: Jarsight APK scan
-description: Scan an Android app (APK) for vulnerable libraries, manifest issues, secrets and trackers, and report to GitHub code scanning.
+description: Scan an Android app (APK or AAB) for vulnerable libraries, manifest issues, secrets and trackers, and report to GitHub code scanning.
 author: Jarsight
 branding:
   icon: package
@@ -7,12 +7,12 @@ branding:
 
 inputs:
   app:
-    description: Path to the APK to scan.
+    description: Path to the APK or Android App Bundle (.aab) to scan.
     required: true
   version:
     description: Jarsight version to install, without the leading "v".
     required: false
-    default: 0.1.0-alpha.3
+    default: 0.1.0-alpha.4
   severity:
     description: Minimum severity written to the reports (unknown, low, medium, high, critical).
     required: false
@@ -27,6 +27,10 @@ inputs:
     default: "false"
   ignore-rule:
     description: Rule or vulnerability IDs to leave out, separated by commas or new lines.
+    required: false
+    default: ""
+  mapping:
+    description: The build's R8/ProGuard mapping file (mapping.txt), to recognize classes renamed by obfuscation. App bundles carry their own.
     required: false
     default: ""
   sarif-file:
@@ -87,6 +91,7 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         OFFLINE: ${{ inputs.offline }}
         IGNORE_RULE: ${{ inputs.ignore-rule }}
+        MAPPING: ${{ inputs.mapping }}
         SARIF_FILE: ${{ inputs.sarif-file }}
         SBOM_FILE: ${{ inputs.sbom-file }}
       run: '"$GITHUB_ACTION_PATH/scripts/scan.sh"'
