@@ -1,0 +1,108 @@
+name: Jarsight APK scan
+description: Scan an Android app (APK) for vulnerable libraries, manifest issues, secrets and trackers, and report to GitHub code scanning.
+author: Jarsight
+branding:
+  icon: package
+  color: green
+
+inputs:
+  app:
+    description: Path to the APK to scan.
+    required: true
+  version:
+    description: Jarsight version to install, without the leading "v".
+    required: false
+    default: 0.1.0-alpha.1
+  severity:
+    description: Minimum severity written to the reports (unknown, low, medium, high, critical).
+    required: false
+    default: unknown
+  fail-on:
+    description: Fail the step when findings at or above this severity are found (low, medium, high, critical). Empty never fails.
+    required: false
+    default: ""
+  offline:
+    description: Skip the online vulnerability lookup in OSV.dev ("true" or "false").
+    required: false
+    default: "false"
+  ignore-rule:
+    description: Rule or vulnerability IDs to leave out, separated by commas or new lines.
+    required: false
+    default: ""
+  sarif-file:
+    description: Where to write the SARIF report.
+    required: false
+    default: jarsight.sarif
+  upload-sarif:
+    description: Upload the SARIF report to GitHub code scanning ("true" or "false"). Needs the security-events write permission.
+    required: false
+    default: "true"
+  sarif-category:
+    description: Code scanning category, to tell apart several apps scanned in the same repository.
+    required: false
+    default: jarsight
+  sbom-file:
+    description: If set, also write a CycloneDX 1.6 SBOM to this path.
+    required: false
+    default: ""
+  verify-attestation:
+    description: Verify the build provenance of the downloaded binary with the GitHub CLI ("true" or "false").
+    required: false
+    default: "true"
+  token:
+    description: Token used by the GitHub CLI to verify the attestation.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF report.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  sbom-file:
+    description: Path of the CycloneDX SBOM, if requested.
+    value: ${{ steps.scan.outputs.sbom-file }}
+  failed:
+    description: '"true" if findings reached the fail-on severity.'
+    value: ${{ steps.scan.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Jarsight
+      id: install
+      shell: bash
+      env:
+        JARSIGHT_VERSION: ${{ inputs.version }}
+        VERIFY_ATTESTATION: ${{ inputs.verify-attestation }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: '"$GITHUB_ACTION_PATH/scripts/install.sh"'
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        JARSIGHT: ${{ steps.install.outputs.binary }}
+        APP: ${{ inputs.app }}
+        SEVERITY: ${{ inputs.severity }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        OFFLINE: ${{ inputs.offline }}
+        IGNORE_RULE: ${{ inputs.ignore-rule }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+        SBOM_FILE: ${{ inputs.sbom-file }}
+      run: '"$GITHUB_ACTION_PATH/scripts/scan.sh"'
+
+    - name: Upload to code scanning
+      if: inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: ${{ inputs.sarif-category }}
+
+    - name: Check fail-on
+      if: steps.scan.outputs.failed == 'true'
+      shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        echo "::error title=Jarsight::Findings at or above ${FAIL_ON} severity were found."
+        exit 1

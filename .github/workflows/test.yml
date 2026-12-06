@@ -1,0 +1,88 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+
+  action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The demo app is generated from Jarsight's sources: no real APK is
+      # stored or downloaded.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jarsight/jarsight
+          path: jarsight-src
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: jarsight-src/go.mod
+          cache: false
+      - name: Build the demo app
+        working-directory: jarsight-src
+        shell: bash
+        run: go run ./tools/demo-apk -o "$RUNNER_TEMP/demo.apk"
+
+      # The demo app has HIGH findings: fail-on high must fail the step.
+      - name: Scan, failing on high
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          app: ${{ runner.temp }}/demo.apk
+          fail-on: high
+          upload-sarif: "false"
+          sbom-file: reports/demo.cdx.json
+          sarif-file: reports/demo.sarif
+
+      - name: Scan, offline, with ignored rules
+        id: offline
+        uses: ./
+        with:
+          app: ${{ runner.temp }}/demo.apk
+          offline: "true"
+          fail-on: critical
+          ignore-rule: JRS-TRACKER-12, JRS-MANIFEST-004
+          upload-sarif: "false"
+          sarif-file: reports/offline.sarif
+
+      - name: Check the results
+        shell: bash
+        env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
+          GATE_FAILED: ${{ steps.gate.outputs.failed }}
+          OFFLINE_FAILED: ${{ steps.offline.outputs.failed }}
+        run: |
+          set -euo pipefail
+          test "$GATE_OUTCOME" = failure
+          test "$GATE_FAILED" = true
+          test "$OFFLINE_FAILED" = false
+          test -s reports/demo.sarif
+          test -s reports/demo.cdx.json
+          grep -q '"bomFormat": *"CycloneDX"' reports/demo.cdx.json
+          grep -q 'JRS-MANIFEST-001' reports/offline.sarif
+          ! grep -q 'JRS-TRACKER-12' reports/offline.sarif
+          jarsight version
