@@ -12,7 +12,7 @@ inputs:
   version:
     description: Jarsight version to install, without the leading "v".
     required: false
-    default: 0.1.0-alpha.2
+    default: 0.1.0-alpha.3
   severity:
     description: Minimum severity written to the reports (unknown, low, medium, high, critical).
     required: false
