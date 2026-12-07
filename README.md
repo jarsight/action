@@ -83,6 +83,44 @@ obfuscation are recognized (app bundles carry their mapping):
           mapping: app/build/outputs/mapping/release/mapping.txt
 ```
 
+## Offline vulnerability database
+
+With `vuln-db: "true"`, the action downloads the vulnerability data of
+[OSV.dev](https://osv.dev) once a day, keeps it in the Actions cache and
+scans offline against it: the scan itself makes no network requests, and
+the results are the same as with the online lookup. Maven (Android
+libraries) takes about 10 MB; add npm for the plugins of Cordova apps
+(about 250 MB to download, then cached):
+
+```yaml
+      - uses: jarsight/action@v1
+        with:
+          app: app-release.apk
+          vuln-db: "true"
+          # vuln-db-ecosystems: Maven,npm
+```
+
+If the day's download fails, the scan uses the copy from the cache, and the
+report warns when it is more than a week old.
+
+## Configuration file
+
+Jarsight reads `.jarsight.yaml` from the working directory, or the file
+given with `config`. Use it to keep the reviewed findings of the project,
+each with a reason and an optional expiry date:
+
+```yaml
+ignore:
+  - id: JRS-MANIFEST-008
+    reason: minSdk 30 in the next release
+    expires: 2027-03-01
+```
+
+The action's own inputs take precedence over the file: its `format`,
+`output` and `exit-code` do not change the reports the action writes or
+when it fails. See the [Jarsight documentation](https://jarsight.dev/docs/usage/#config)
+for every option.
+
 ## Inputs
 
 | Input | Default | Description |
@@ -91,7 +129,10 @@ obfuscation are recognized (app bundles carry their mapping):
 | `version` | the latest version tested with this action | Jarsight version to install, such as `0.1.0-alpha.1`. |
 | `severity` | `unknown` | Minimum severity written to the reports: `unknown`, `low`, `medium`, `high`, `critical`. |
 | `fail-on` | (empty) | Fail the step when findings at or above this severity are found. Empty never fails. |
-| `offline` | `false` | Skip the online vulnerability lookup. Nothing leaves the runner; JavaScript libraries are still checked with built-in data. |
+| `offline` | `false` | Make no network requests while scanning. Vulnerabilities are looked up in the offline database if `vuln-db` is set, and not checked otherwise; JavaScript libraries are always checked with built-in data. |
+| `vuln-db` | `false` | Download OSV.dev's data once a day, cache it and scan offline against it. Needs Jarsight 0.1.0-alpha.5 or later. |
+| `vuln-db-ecosystems` | `Maven` | Ecosystems of the offline database, separated by commas: `Maven`, `npm`. |
+| `config` | (empty) | Jarsight configuration file. Empty uses `.jarsight.yaml` in the working directory, if there is one. Needs Jarsight 0.1.0-alpha.5 or later. |
 | `ignore-rule` | (empty) | Rule or vulnerability IDs to leave out, separated by commas or new lines (e.g. `JRS-MANIFEST-002, GHSA-xxxx-xxxx-xxxx`). |
 | `mapping` | (empty) | The build's R8/ProGuard mapping file, such as `app/build/outputs/mapping/release/mapping.txt`, to recognize classes renamed by obfuscation. It must belong to the same build: Jarsight checks the R8 map ID and fails otherwise. App bundles carry their own mapping. Needs Jarsight 0.1.0-alpha.4 or later. |
 | `sarif-file` | `jarsight.sarif` | Where to write the SARIF report. |
@@ -121,9 +162,10 @@ obfuscation are recognized (app bundles carry their mapping):
 4. Uploads the SARIF report to code scanning, then fails the step if
    `fail-on` was reached, so the findings are visible either way.
 
-The app never leaves the runner. Unless `offline` is set, the only network
-request sends the names and versions of the open source libraries found to
-[OSV.dev](https://osv.dev).
+The app never leaves the runner. Unless `offline` or `vuln-db` is set, the
+only network request sends the names and versions of the open source
+libraries found to [OSV.dev](https://osv.dev). With `vuln-db`, the runner
+downloads OSV.dev's public data and sends nothing about the app.
 
 For the strongest supply-chain guarantees, pin the action to a full commit
 SHA instead of `@v1`; Dependabot can keep it up to date.

@@ -12,7 +12,7 @@ inputs:
   version:
     description: Jarsight version to install, without the leading "v".
     required: false
-    default: 0.1.0-alpha.4
+    default: 0.1.0-alpha.5
   severity:
     description: Minimum severity written to the reports (unknown, low, medium, high, critical).
     required: false
@@ -22,9 +22,21 @@ inputs:
     required: false
     default: ""
   offline:
-    description: Skip the online vulnerability lookup in OSV.dev ("true" or "false").
+    description: Make no network requests while scanning ("true" or "false"). Vulnerabilities are looked up in the offline database if vuln-db is set, and skipped otherwise.
     required: false
     default: "false"
+  vuln-db:
+    description: Download OSV.dev's vulnerability data once a day, keep it in the Actions cache and scan offline against it ("true" or "false"). Needs Jarsight 0.1.0-alpha.5 or later.
+    required: false
+    default: "false"
+  vuln-db-ecosystems:
+    description: Ecosystems of the offline database, separated by commas. Maven covers Android libraries; add npm for Cordova plugins (about 250 MB to download).
+    required: false
+    default: Maven
+  config:
+    description: Jarsight configuration file. Empty uses .jarsight.yaml in the working directory if there is one. The action's own inputs take precedence over the file. Needs Jarsight 0.1.0-alpha.5 or later.
+    required: false
+    default: ""
   ignore-rule:
     description: Rule or vulnerability IDs to leave out, separated by commas or new lines.
     required: false
@@ -81,6 +93,37 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
       run: '"$GITHUB_ACTION_PATH/scripts/install.sh"'
 
+    - name: Date of the vulnerability database
+      id: db-date
+      if: inputs.vuln-db == 'true'
+      shell: bash
+      env:
+        ECOSYSTEMS: ${{ inputs.vuln-db-ecosystems }}
+      run: |
+        echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+        echo "ecosystems=$(printf '%s' "$ECOSYSTEMS" | tr -cd 'A-Za-z,' )" >> "$GITHUB_OUTPUT"
+        echo "dir=${RUNNER_TEMP}/jarsight-db" >> "$GITHUB_OUTPUT"
+
+    # The database is cached once a day; an older copy is restored if the
+    # day's has not been downloaded yet.
+    - name: Cache the vulnerability database
+      id: db-cache
+      if: inputs.vuln-db == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.db-date.outputs.dir }}
+        key: jarsight-db-v1-${{ runner.os }}-${{ steps.db-date.outputs.ecosystems }}-${{ steps.db-date.outputs.day }}
+        restore-keys: jarsight-db-v1-${{ runner.os }}-${{ steps.db-date.outputs.ecosystems }}-
+
+    - name: Update the vulnerability database
+      if: inputs.vuln-db == 'true' && steps.db-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        JARSIGHT: ${{ steps.install.outputs.binary }}
+        DB_DIR: ${{ steps.db-date.outputs.dir }}
+        ECOSYSTEMS: ${{ steps.db-date.outputs.ecosystems }}
+      run: '"$GITHUB_ACTION_PATH/scripts/update-db.sh"'
+
     - name: Scan
       id: scan
       shell: bash
@@ -90,6 +133,9 @@ runs:
         SEVERITY: ${{ inputs.severity }}
         FAIL_ON: ${{ inputs.fail-on }}
         OFFLINE: ${{ inputs.offline }}
+        VULN_DB: ${{ inputs.vuln-db }}
+        DB_DIR: ${{ steps.db-date.outputs.dir }}
+        CONFIG: ${{ inputs.config }}
         IGNORE_RULE: ${{ inputs.ignore-rule }}
         MAPPING: ${{ inputs.mapping }}
         SARIF_FILE: ${{ inputs.sarif-file }}

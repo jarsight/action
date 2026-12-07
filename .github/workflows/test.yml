@@ -69,12 +69,32 @@ jobs:
           upload-sarif: "false"
           sarif-file: reports/offline.sarif
 
+      # A configuration file whose exit code and output must not change
+      # what the action does, and whose ignore list must apply.
+      - name: Write a configuration file
+        shell: bash
+        run: |
+          mkdir -p reports
+          printf 'format: json\noutput: hijacked.txt\nexit-code: 9\nignore:\n  - id: JRS-TRACKER-12\n    reason: test\n' > reports/jarsight.yaml
+
+      - name: Scan with the offline database and the configuration file
+        id: db
+        uses: ./
+        with:
+          app: ${{ runner.temp }}/demo.apk
+          vuln-db: "true"
+          config: reports/jarsight.yaml
+          fail-on: critical
+          upload-sarif: "false"
+          sarif-file: reports/db.sarif
+
       - name: Check the results
         shell: bash
         env:
           GATE_OUTCOME: ${{ steps.gate.outcome }}
           GATE_FAILED: ${{ steps.gate.outputs.failed }}
           OFFLINE_FAILED: ${{ steps.offline.outputs.failed }}
+          DB_FAILED: ${{ steps.db.outputs.failed }}
         run: |
           set -euo pipefail
           test "$GATE_OUTCOME" = failure
@@ -85,4 +105,8 @@ jobs:
           grep -q '"bomFormat": *"CycloneDX"' reports/demo.cdx.json
           grep -q 'JRS-MANIFEST-001' reports/offline.sarif
           ! grep -q 'JRS-TRACKER-12' reports/offline.sarif
+          test "$DB_FAILED" = false
+          grep -q 'Offline database downloaded on' reports/db.sarif
+          ! grep -q '"ruleId": *"JRS-TRACKER-12"' reports/db.sarif
+          test ! -e reports/hijacked.txt
           jarsight version

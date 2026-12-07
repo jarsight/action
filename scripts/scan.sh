@@ -14,8 +14,18 @@ if [[ ! -f $APP ]]; then
 fi
 
 common=()
-if [[ ${OFFLINE} == true ]]; then
+if [[ ${OFFLINE} == true || ${VULN_DB:-false} == true ]]; then
   common+=(--offline)
+fi
+if [[ ${VULN_DB:-false} == true ]]; then
+  common+=(--db-dir "$DB_DIR")
+fi
+if [[ -n ${CONFIG:-} ]]; then
+  if [[ ! -f $CONFIG ]]; then
+    echo "::error title=Jarsight::Configuration file not found: ${CONFIG}"
+    exit 1
+  fi
+  common+=(--config "$CONFIG")
 fi
 if [[ -n ${MAPPING:-} ]]; then
   if [[ ! -f $MAPPING ]]; then
@@ -32,12 +42,14 @@ done
 set +f
 
 mkdir -p "$(dirname "$SARIF_FILE")"
-"$JARSIGHT" scan ${common[@]+"${common[@]}"} --severity "$SEVERITY" --format sarif --output "$SARIF_FILE" "$APP"
+# Format, output and exit code are always given, so that a configuration
+# file in the repository cannot change what each run writes or make it fail.
+"$JARSIGHT" scan ${common[@]+"${common[@]}"} --severity "$SEVERITY" --format sarif --output "$SARIF_FILE" --exit-code 0 "$APP"
 echo "sarif-file=${SARIF_FILE}" >> "$GITHUB_OUTPUT"
 
 if [[ -n $SBOM_FILE ]]; then
   mkdir -p "$(dirname "$SBOM_FILE")"
-  "$JARSIGHT" scan ${common[@]+"${common[@]}"} --format cyclonedx --output "$SBOM_FILE" "$APP"
+  "$JARSIGHT" scan ${common[@]+"${common[@]}"} --format cyclonedx --output "$SBOM_FILE" --exit-code 0 "$APP"
   echo "sbom-file=${SBOM_FILE}" >> "$GITHUB_OUTPUT"
 fi
 
@@ -45,11 +57,11 @@ fi
 # opening the SARIF report. With fail-on, it lists the findings that fail
 # the build.
 failed=false
-table=("$JARSIGHT" scan ${common[@]+"${common[@]}"})
+table=("$JARSIGHT" scan ${common[@]+"${common[@]}"} --format table --output -)
 if [[ -n $FAIL_ON ]]; then
   table+=(--severity "$FAIL_ON" --exit-code "$gate_code")
 else
-  table+=(--severity "$SEVERITY")
+  table+=(--severity "$SEVERITY" --exit-code 0)
 fi
 rc=0
 "${table[@]}" "$APP" || rc=$?
